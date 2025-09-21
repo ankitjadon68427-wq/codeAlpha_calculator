@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Modern Calculator — CodeAlpha</title>
+  <style>
+    /* Reset-ish */
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:linear-gradient(135deg,#0f172a 0%, #0b1220 100%); color:#e6eef8}
+
+    /* Centering */
+    .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+
+    /* Calculator card */
+    .calc{
+      width:360px;max-width:96vw;background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));
+      border-radius:18px;padding:18px;box-shadow:0 8px 30px rgba(2,6,23,0.6);backdrop-filter:blur(6px);
+      border:1px solid rgba(255,255,255,0.04)
+    }
+
+    /* Header */
+    .brand{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+    .logo{width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,0.25)}
+    .title{font-size:16px;font-weight:600}
+    .subtitle{font-size:12px;color:rgba(230,238,248,0.7)}
+
+    /* Screen */
+    .screen{background:rgba(8,12,20,0.6);border-radius:12px;padding:12px;margin-bottom:14px;min-height:78px;display:flex;flex-direction:column;justify-content:center}
+    .expr{font-size:14px;color:rgba(230,238,248,0.65);min-height:18px;word-break:break-all}
+    .result{font-size:28px;font-weight:700;text-align:right;margin-top:4px}
+    .result.error{color:#ff7b7b}
+
+    /* Buttons grid */
+    .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    button.key{padding:16px;border-radius:10px;border:0;font-size:18px;font-weight:600;cursor:pointer;user-select:none;transition:transform .06s ease, box-shadow .06s ease;box-shadow:0 6px 18px rgba(2,6,23,0.4)}
+    button.key:active{transform:translateY(2px)}
+
+    /* Colors */
+    .key.op{background:linear-gradient(180deg,#1f2937,#111827);color:#fff}
+    .key.num{background:linear-gradient(180deg,#0b1220,#071022);color:#e6eef8}
+    .key.eq{background:linear-gradient(180deg,#7c3aed,#06b6d4);color:#fff;grid-column:span 2}
+    .key.func{background:linear-gradient(180deg,#111827,#0b1220);color:#9fb0c8}
+    .key.wide{grid-column:span 2}
+
+    /* Small helpers */
+    .muted{font-size:12px;color:rgba(230,238,248,0.6)}
+    .hint{margin-top:10px;font-size:12px;color:rgba(230,238,248,0.5);text-align:center}
+
+    @media (max-width:420px){.calc{width:320px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <main class="calc" role="application" aria-label="Basic calculator with keyboard support">
+      <div class="brand">
+        <div class="logo">C</div>
+        <div>
+          <div class="title">Calculator</div>
+          <div class="subtitle">Basic • Real-time result • Keyboard</div>
+        </div>
+      </div>
+
+      <div class="screen" id="screen" aria-live="polite">
+        <div class="expr" id="expression" aria-label="Expression">0</div>
+        <div class="result" id="result" aria-label="Result">0</div>
+      </div>
+
+      <div class="keys" role="group" aria-label="Calculator keys">
+        <!-- Row 1 -->
+        <button class="key func" data-action="clear" aria-label="clear">C</button>
+        <button class="key func" data-action="back" aria-label="backspace">⌫</button>
+        <button class="key func" data-action="neg" aria-label="plus or minus">±</button>
+        <button class="key op" data-value="/" aria-label="divide">÷</button>
+
+        <!-- Row 2 -->
+        <button class="key num" data-value="7" aria-label="7">7</button>
+        <button class="key num" data-value="8" aria-label="8">8</button>
+        <button class="key num" data-value="9" aria-label="9">9</button>
+        <button class="key op" data-value="*" aria-label="multiply">×</button>
+
+        <!-- Row 3 -->
+        <button class="key num" data-value="4" aria-label="4">4</button>
+        <button class="key num" data-value="5" aria-label="5">5</button>
+        <button class="key num" data-value="6" aria-label="6">6</button>
+        <button class="key op" data-value="-" aria-label="minus">−</button>
+
+        <!-- Row 4 -->
+        <button class="key num" data-value="1" aria-label="1">1</button>
+        <button class="key num" data-value="2" aria-label="2">2</button>
+        <button class="key num" data-value="3" aria-label="3">3</button>
+        <button class="key op" data-value="+" aria-label="plus">+</button>
+
+        <!-- Row 5 -->
+        <button class="key num wide" data-value="0" aria-label="0">0</button>
+        <button class="key num" data-value="." aria-label="decimal">.</button>
+        <button class="key eq" data-action="equals" aria-label="equals">=</button>
+      </div>
+
+      <div class="hint">Tip: You can also use your keyboard. Press Enter for =, Backspace to delete.</div>
+    </main>
+  </div>
+
+  <script>
+    /* Calculator logic: keeps a string expression, shows live preview, safely evaluates when needed */
+    (function(){
+      const exprEl = document.getElementById('expression');
+      const resEl = document.getElementById('result');
+      const keys = document.querySelectorAll('.key');
+
+      let expr = '';
+
+      // Utility: sanitize display (show 0 when empty)
+      function updateDisplay(){
+        exprEl.textContent = expr || '0';
+        const evaluated = tryEvaluate(expr);
+        if(evaluated === null){
+          resEl.textContent = '—';
+          resEl.classList.remove('error');
+        } else if(evaluated === 'err'){
+          resEl.textContent = 'Error';
+          resEl.classList.add('error');
+        } else {
+          resEl.classList.remove('error');
+          resEl.textContent = formatNumber(evaluated);
+        }
+      }
+
+      // Format number to avoid long floats
+      function formatNumber(n){
+        if(!isFinite(n)) return 'Infinity';
+        // Show up to 10 significant digits, remove trailing zeros
+        return parseFloat(Number(n).toPrecision(12)).toString();
+      }
+
+      // Try evaluating expression: returns number or null if empty, 'err' if invalid
+      function tryEvaluate(s){
+        if(!s || s.trim()==='') return null;
+        // Replace unicode operators if any (we store * and / internally already)
+        const safe = s.replace(/[^0-9.+\-*/()%]/g, '');
+        // Prevent sequences like /**/ or leading operators that could cause issues
+        try {
+          // Use Function to evaluate in local scope (client-side). This is fine for a local calculator.
+          // But we block any letters to avoid unexpected code execution.
+          if(/[a-zA-Z]/.test(safe)) return 'err';
+          // Avoid dangerous consecutive operators at string end
+          const last = safe.trim().slice(-1);
+          if(['+','-','*','/','.'].includes(last)){
+            // trim trailing operator for preview evaluation
+            const trimmed = safe.slice(0,-1);
+            if(trimmed==='') return null;
+            return Function(`"use strict"; return (${trimmed});`)();
+          }
+          return Function(`"use strict"; return (${safe});`)();
+        } catch(e){
+          return 'err';
+        }
+      }
+
+      // Insert value into expression with some simple rules
+      function insertValue(v){
+        // If v is operator, prevent two operators in a row (except - as unary handled simply)
+        const ops = ['+','-','*','/'];
+        const last = expr.slice(-1);
+        if(ops.includes(v)){
+          if(expr==='' && v!=='-') return; // don't start with + * /
+          if(ops.includes(last)){
+            // replace last operator with new one
+            expr = expr.slice(0,-1) + v;
+            updateDisplay();
+            return;
+          }
+          expr += v;
+        } else if(v === '.'){
+          // Prevent multiple decimals in current number token
+          const token = expr.split(/[^0-9.]/).pop();
+          if(token.includes('.')) return;
+          if(token==='') expr += '0.'; else expr += '.';
+        } else {
+          expr += v;
+        }
+        updateDisplay();
+      }
+
+      function clearAll(){ expr=''; updateDisplay(); }
+      function backspace(){ expr = expr.slice(0,-1); updateDisplay(); }
+
+      function toggleNeg(){
+        // Toggle sign of the last number token
+        // Find last number start
+        const match = expr.match(/(.*?)([-+*/]?)(\d*\.?\d*)$/);
+        if(!match) return;
+        let prefix = match[1]||'';
+        let op = match[2]||'';
+        let num = match[3]||'';
+        if(num==='') return; // nothing to negate
+        if(op==='-'){ // if operator before number is -, change to +
+          prefix = prefix + '+';
+          expr = prefix + num;
+        } else if(op==='+'){
+          prefix = prefix + '-';
+          expr = prefix + num;
+        } else if(op===''){
+          // start of expression
+          expr = (num.startsWith('-') ? num.slice(1) : ('-' + num));
+        } else {
+          // operator is * or / or others, just insert unary - before number by wrapping with (0-...)
+          expr = prefix + op + '(0-' + num + ')';
+        }
+        // clean up consecutive signs
+        expr = expr.replace(/\+\-/g,'-');
+        updateDisplay();
+      }
+
+      function calculateFinal(){
+        const val = tryEvaluate(expr);
+        if(val==='err' || val===null){
+          resEl.textContent = 'Error';
+          resEl.classList.add('error');
+        } else {
+          expr = String(formatNumber(val));
+          updateDisplay();
+        }
+      }
+
+      // Hook up buttons
+      keys.forEach(k=>{
+        k.addEventListener('click', ()=>{
+          const v = k.getAttribute('data-value');
+          const action = k.getAttribute('data-action');
+          if(action === 'clear') return clearAll();
+          if(action === 'back') return backspace();
+          if(action === 'neg') return toggleNeg();
+          if(action === 'equals') return calculateFinal();
+          if(v) return insertValue(v);
+        });
+      });
+
+      // Keyboard support
+      window.addEventListener('keydown', (ev)=>{
+        // Allow numbers, operators, Enter, Backspace, Delete, Dot
+        const key = ev.key;
+        if(/^[0-9]$/.test(key)) { insertValue(key); ev.preventDefault(); return; }
+        if(key === '.') { insertValue('.'); ev.preventDefault(); return; }
+        if(key === '+' || key === '-') { insertValue(key); ev.preventDefault(); return; }
+        if(key === '*' || key === '/') { insertValue(key); ev.preventDefault(); return; }
+        if(key === 'Enter' || key === '=') { calculateFinal(); ev.preventDefault(); return; }
+        if(key === 'Backspace') { backspace(); ev.preventDefault(); return; }
+        if(key === 'Delete') { clearAll(); ev.preventDefault(); return; }
+        if(key === 'Escape') { clearAll(); ev.preventDefault(); return; }
+      });
+
+      // Initialize
+      updateDisplay();
+    })();
+  </script>
+</body>
+</html>
